@@ -1,0 +1,19 @@
+#OpenFlow#(OFP) is simply a communication protocol — a set of rules for how a controller and a switch talk to each other over a TCP connection.
+
+switch has a flow table
+┌─────────────────────┬──────────────────┬──────────┐
+│       MATCH         │      ACTION      │ PRIORITY │
+├─────────────────────┼──────────────────┼──────────┤
+│ dst_mac = AA:BB:..  │ forward to port3 │    1     │
+│ dst_mac = CC:DD:..  │ forward to port1 │    1     │
+│ in_port=1, dst=XX   │ DROP             │    2     │
+│ (everything else)   │ send to Ryu      │    0     │
+└─────────────────────┴──────────────────┴──────────┘
+
+When a packet arrives, the switch:
+
+1-Looks through the table top to bottom by priority
+2-Finds the first matching rule
+3-Executes the action
+4-If nothing matches → sends to the controller (PacketIn)
+
