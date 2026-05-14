@@ -6,8 +6,7 @@ import json
 import yaml
 from web3 import Web3
 import logging
-import ssl
-import urllib3
+import os
 
 class Blockchain:
     def __init__(self, config_file='config.yml'):
@@ -30,12 +29,12 @@ class Blockchain:
             self.logger.error(f"Failed to load config from {config_file}: {str(e)}")
             raise
 
-        # Initialize Web3 with SSL verification disabled for development
+        # Initialize Web3.
         try:
-            # Create a custom HTTP provider with SSL verification disabled
+            ssl_verify = self.config['blockchain'].get('ssl_verify', True)
             provider = Web3.HTTPProvider(
                 self.config['blockchain']['iota_evm_url'],
-                request_kwargs={'verify': False}  # Disable SSL verification
+                request_kwargs={'verify': ssl_verify}
             )
             self.web3 = Web3(provider)
             
@@ -49,6 +48,8 @@ class Blockchain:
         # Contract addresses
         self.access_control_address = self.config['blockchain']['contract_address']
         self.authority_contract_address = self.config['blockchain']['authority_contract_address']
+        self.security_monitor_address = self.config['blockchain']['SecurityMonitor_address']
+        self.owner_private_key = os.getenv('IOTA_EVM_OWNER_PRIVATE_KEY')
 
         # Load ABI files and initialize contracts
         try:
@@ -60,7 +61,7 @@ class Blockchain:
             )
             self.logger.info(f"AccessControl contract initialized at {self.access_control_address}")
         except FileNotFoundError:
-            self.logger.error("AccessControl.json not found. Make sure it's in the same directory.")
+            self.logger.error("AccessControl.json not found. Make sure it's in the abi directory.")
             raise
         except Exception as e:
             self.logger.error(f"Failed to load AccessControl ABI or initialize contract: {str(e)}")
@@ -75,7 +76,7 @@ class Blockchain:
             )
             self.logger.info(f"Authority contract initialized at {self.authority_contract_address}")
         except FileNotFoundError:
-            self.logger.error("Authority.json not found. Make sure it's in the same directory.")
+            self.logger.error("Authority.json not found. Make sure it's in the abi directory.")
             raise
         except Exception as e:
             self.logger.error(f"Failed to load Authority ABI or initialize contract: {str(e)}")

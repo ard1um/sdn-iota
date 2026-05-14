@@ -1,6 +1,8 @@
 __pycache__/
 *.pyc
 venv/
+ryu-env/
 ryu-env-py39/
 logs/
-config.ym
+.env
+config.local.yml

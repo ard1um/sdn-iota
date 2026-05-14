@@ -4,6 +4,7 @@ pragma solidity >=0.8.0 <0.9.0;
 
 
 contract SecurityMonitor {
+    address private owner;
 
     struct DeviceInfo {
         uint256 lastTimestamp;
@@ -21,23 +22,28 @@ contract SecurityMonitor {
     event ActionPerformed(address indexed device, uint256 timestamp);
     event UnauthorizedAccessAttempt(address indexed device);
 
+    modifier onlyOwner() {
+        require(msg.sender == owner, "Only owner can perform this action");
+        _;
+    }
+
     modifier onlyAuthorizedDevice(address _device) {
         require(allowedDevices[_device], "Unauthorized device");
         _;
     }
 
     constructor() {
-        // For testing: allow deployer as a device
+        owner = msg.sender;
         allowedDevices[msg.sender] = true;
     }
 
-    function authorizeDevice(address _device) external {
-        // In production: restrict this to owner or admin
+    function authorizeDevice(address _device) external onlyOwner {
+        require(_device != address(0), "Zero address not allowed");
         allowedDevices[_device] = true;
     }
 
-    function revokeDevice(address _device) external {
-        // In production: restrict this to owner or admin
+    function revokeDevice(address _device) external onlyOwner {
+        require(_device != address(0), "Zero address not allowed");
         allowedDevices[_device] = false;
     }
 

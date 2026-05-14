@@ -3,6 +3,7 @@ from iota_evm_client import Blockchain
 import logging
 import sys
 import os
+import yaml
 
 # Create logs directory if it doesn't exist
 os.makedirs('logs', exist_ok=True)
@@ -153,6 +154,12 @@ def check_all():
         }), 500
 
 if __name__ == '__main__':
-    print("\nStarting blockchain server on http://127.0.0.1:5000")
-    app.run(host='127.0.0.1', port=5000, debug=False)
+    with open('config.yml', 'r') as f:
+        config = yaml.safe_load(f)
+    server_config = config.get('blockchain_server', {})
+    host = server_config.get('host', '127.0.0.1')
+    port = int(server_config.get('port', 5000))
+
+    print(f"\nStarting blockchain server on http://{host}:{port}")
+    app.run(host=host, port=port, debug=False)
  

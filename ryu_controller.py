@@ -15,6 +15,7 @@ import time
 import sys
 import urllib3
 import os
+import yaml
 
 # Create logs directory if it doesn't exist
 os.makedirs('logs', exist_ok=True)
@@ -53,11 +54,37 @@ class SimpleSwitch(app_manager.RyuApp):   #Ryu application
         super(SimpleSwitch, self).__init__(*args, **kwargs)
         self.mac_to_port = {}
         self.logger = logging.getLogger(__name__)
+        self._load_config()
         self.logger.info("SimpleSwitch initialized")
         print("SimpleSwitch initialized")
         
         # Wait for blockchain server to be ready
         self._wait_for_blockchain_server()
+
+    def _load_config(self, config_file='config.yml'):
+        """Load network and blockchain server settings from config.yml."""
+        try:
+            with open(config_file, 'r') as f:
+                config = yaml.safe_load(f)
+        except Exception as e:
+            self.logger.warning(f"Unable to load {config_file}; using built-in defaults: {e}")
+            return
+
+        network_config = config.get('network', {})
+        server_config = config.get('blockchain_server', {})
+
+        self.CONTROLLER_ADDRESS = network_config.get('controller', self.CONTROLLER_ADDRESS)
+        self.SWITCH1_ADDRESS = network_config.get('switch1', self.SWITCH1_ADDRESS)
+        self.SWITCH2_ADDRESS = network_config.get('switch2', self.SWITCH2_ADDRESS)
+        self.SDN_AUTHORITY_ADDRESS = network_config.get(
+            'sdn_authority',
+            "0xCBE92A3CD0aC44Bc7181AB8FF46ce081c85635e0"
+        )
+
+        host = server_config.get('host', '127.0.0.1')
+        port = server_config.get('port', 5000)
+        client_host = '127.0.0.1' if host in ('0.0.0.0', '::') else host
+        self.BLOCKCHAIN_SERVER = f"http://{client_host}:{port}"
 
     def _wait_for_blockchain_server(self, max_retries=5, retry_delay=2):
         """Wait for the blockchain server to be ready"""
@@ -177,7 +204,7 @@ class SimpleSwitch(app_manager.RyuApp):   #Ryu application
         print(f"\n=== Switch {datapath.id} Connected ===")
 
         # Only check the SDN authority certificate (not the switch)
-        sdn_authority_address = "0xCBE92A3CD0aC44Bc7181AB8FF46ce081c85635e0"
+        sdn_authority_address = self.SDN_AUTHORITY_ADDRESS
         self.logger.info(f"Checking certificate for SDN authority: {sdn_authority_address}")
         print(f"Checking certificate for SDN authority: {sdn_authority_address}")
         if not self.check_certificate(sdn_authority_address):
@@ -248,8 +275,8 @@ class SimpleSwitch(app_manager.RyuApp):   #Ryu application
         src_port = self.mac_to_port[dpid][src]
         dst_port = self.mac_to_port[dpid].get(dst, None)
 
-        # If both MACs are known and on the same switch, always allow
-        if dst_port is not None and src_port == dst_port:
+        # If both MACs are known by this datapath, they are local to this switch.
+        if dst_port is not None:
             allow = True
         else:
             # Inter-switch traffic: check access between switches

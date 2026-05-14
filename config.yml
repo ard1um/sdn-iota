@@ -1,15 +1,11 @@
 blockchain:
   iota_evm_url: "https://json-rpc.evm.testnet.iotaledger.net/"
-  contract_address: "0xAdA419C17b1278581FaDC4560CA0DD80440C0d4C"  # AccessControl Contract
-  authority_contract_address: "0x9839F5C5fd4677B16Ec5fD18a2415a3d954a9d99"  # Authority Contract
-  SecurityMonitor_address: "0x9F1bf054CaC6176c13B505326e13E6d7663A7b54" # Attacks.sol
-  owner_private_key: "..private_key..."
-  
+  contract_address: "0xAdA419C17b1278581FaDC4560CA0DD80440C0d4C" # AccessControl contract
+  authority_contract_address: "0x9839F5C5fd4677B16Ec5fD18a2415a3d954a9d99" # Authority contract
+  SecurityMonitor_address: "0x9F1bf054CaC6176c13B505326e13E6d7663A7b54" # SecurityMonitor contract
+  ssl_verify: true
 
-
-
- #0xCBE92A3CD0aC44Bc7181AB8FF46ce081c85635e0  ← MetaMask
-
+# 0xCBE92A3CD0aC44Bc7181AB8FF46ce081c85635e0 MetaMask
 
 network:
   sdn_authority: "0xCBE92A3CD0aC44Bc7181AB8FF46ce081c85635e0"
@@ -18,7 +14,6 @@ network:
   switch2: "0x4986F0f34D886E37C4c34BBd0fA70185c1277CCf"
   controller_ip: "127.0.0.1"
   controller_port: 6633
-
 
 logging:
   level: "INFO"
