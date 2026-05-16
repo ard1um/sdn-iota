@@ -4,6 +4,8 @@ import logging
 import sys
 import os
 import yaml
+import time
+from collections import deque
 
 # Create logs directory if it doesn't exist
 os.makedirs('logs', exist_ok=True)
@@ -24,6 +26,7 @@ print("Logs will be written to logs/iota_evm_service.log")
 print("===================================\n")
 
 app = Flask(__name__)
+SECURITY_EVENTS = deque(maxlen=500)
 
 # Initialize blockchain outside of the health check to ensure it's ready
 try:
@@ -152,6 +155,51 @@ def check_all():
         return jsonify({
             "error": str(e)
         }), 500
+
+@app.route('/security/report_attack', methods=['POST'])
+def report_attack():
+    payload = request.get_json(silent=True) or {}
+    now = int(time.time())
+    event = {
+        "timestamp": now,
+        "source_mac": payload.get("source_mac"),
+        "source_ip": payload.get("source_ip"),
+        "datapath_id": payload.get("datapath_id"),
+        "in_port": payload.get("in_port"),
+        "reason": payload.get("reason", "rate_limit_exceeded"),
+        "packet_count": payload.get("packet_count"),
+        "window_seconds": payload.get("window_seconds"),
+        "block_seconds": payload.get("block_seconds"),
+        "block_until": payload.get("block_until"),
+    }
+
+    blockchain_result = {
+        "recorded": False,
+        "reason": "No blockchain device address provided"
+    }
+    device_address = payload.get("device_address")
+    if blockchain and device_address:
+        blockchain_result = blockchain.record_security_action(
+            device_address,
+            payload.get("nonce", now)
+        )
+
+    event["blockchain"] = blockchain_result
+    SECURITY_EVENTS.appendleft(event)
+    logger.warning(f"Security event reported: {event}")
+    return jsonify({
+        "recorded": True,
+        "event": event
+    })
+
+@app.route('/security/events')
+def security_events():
+    limit = request.args.get('limit', default=50, type=int)
+    limit = max(1, min(limit, len(SECURITY_EVENTS), 500))
+    return jsonify({
+        "events": list(SECURITY_EVENTS)[:limit],
+        "count": len(SECURITY_EVENTS)
+    })
 
 if __name__ == '__main__':
     with open('config.yml', 'r') as f:

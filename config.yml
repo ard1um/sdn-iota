@@ -23,3 +23,12 @@ logging:
 blockchain_server:
   host: "0.0.0.0"
   port: 5000
+
+security:
+  ddos:
+    enabled: true
+    packet_in_threshold: 100
+    window_seconds: 10
+    block_seconds: 60
+    report_to_service: true
+    report_cooldown_seconds: 30

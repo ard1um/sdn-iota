@@ -128,5 +128,45 @@ class Blockchain:
             self.logger.error(f"Error checking access from {source} to {target}: {str(e)}")
             return False
 
+    def record_security_action(self, device_address, nonce):
+        """Optionally record a security action on-chain.
+
+        This requires IOTA_EVM_OWNER_PRIVATE_KEY to be set and the target device
+        to be authorized in the deployed SecurityMonitor contract.
+        """
+        if not self.owner_private_key:
+            return {
+                "recorded": False,
+                "reason": "IOTA_EVM_OWNER_PRIVATE_KEY is not set"
+            }
+
+        try:
+            device_address = self.web3.to_checksum_address(device_address)
+            account = self.web3.eth.account.from_key(self.owner_private_key)
+            tx = self.security_monitor.functions.performAction(
+                device_address,
+                int(nonce)
+            ).build_transaction({
+                "from": account.address,
+                "nonce": self.web3.eth.get_transaction_count(account.address),
+                "gas": 200000,
+                "gasPrice": self.web3.eth.gas_price,
+            })
+            signed_tx = self.web3.eth.account.sign_transaction(tx, self.owner_private_key)
+            raw_tx = getattr(signed_tx, "rawTransaction", None) or signed_tx.raw_transaction
+            tx_hash = self.web3.eth.send_raw_transaction(raw_tx)
+            tx_hash_hex = self.web3.to_hex(tx_hash)
+            self.logger.info(f"Security action recorded on-chain: {tx_hash_hex}")
+            return {
+                "recorded": True,
+                "tx_hash": tx_hash_hex
+            }
+        except Exception as e:
+            self.logger.error(f"Error recording security action for {device_address}: {str(e)}")
+            return {
+                "recorded": False,
+                "reason": str(e)
+            }
+
     def get_addresses(self):
         return self.network

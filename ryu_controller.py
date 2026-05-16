@@ -7,6 +7,7 @@ from ryu.ofproto import ofproto_v1_3
 from ryu.lib.packet import packet
 from ryu.lib.packet import ethernet
 from ryu.lib.packet import arp
+from ryu.lib.packet import ipv4
 import logging
 import urllib.request
 import urllib.error
@@ -16,6 +17,7 @@ import sys
 import urllib3
 import os
 import yaml
+from collections import defaultdict, deque
 
 # Create logs directory if it doesn't exist
 os.makedirs('logs', exist_ok=True)
@@ -53,6 +55,9 @@ class SimpleSwitch(app_manager.RyuApp):   #Ryu application
     def __init__(self, *args, **kwargs):
         super(SimpleSwitch, self).__init__(*args, **kwargs)
         self.mac_to_port = {}
+        self.packet_windows = defaultdict(deque)
+        self.blocked_sources = {}
+        self.last_attack_report = {}
         self.logger = logging.getLogger(__name__)
         self._load_config()
         self.logger.info("SimpleSwitch initialized")
@@ -85,6 +90,14 @@ class SimpleSwitch(app_manager.RyuApp):   #Ryu application
         port = server_config.get('port', 5000)
         client_host = '127.0.0.1' if host in ('0.0.0.0', '::') else host
         self.BLOCKCHAIN_SERVER = f"http://{client_host}:{port}"
+
+        ddos_config = config.get('security', {}).get('ddos', {})
+        self.ddos_enabled = ddos_config.get('enabled', True)
+        self.ddos_packet_threshold = int(ddos_config.get('packet_in_threshold', 100))
+        self.ddos_window_seconds = int(ddos_config.get('window_seconds', 10))
+        self.ddos_block_seconds = int(ddos_config.get('block_seconds', 60))
+        self.ddos_report_to_service = ddos_config.get('report_to_service', True)
+        self.ddos_report_cooldown = int(ddos_config.get('report_cooldown_seconds', 30))
 
     def _wait_for_blockchain_server(self, max_retries=5, retry_delay=2):
         """Wait for the blockchain server to be ready"""
@@ -149,6 +162,22 @@ class SimpleSwitch(app_manager.RyuApp):   #Ryu application
         except Exception as e:
             self.logger.error(f"Unexpected error in _make_request: {e}")
             print(f"Unexpected error in _make_request: {e}")
+            return None
+
+    def _post_json(self, url, payload):
+        """Send a JSON POST request and return the JSON response."""
+        try:
+            data = json.dumps(payload).encode("utf-8")
+            request = urllib.request.Request(
+                url,
+                data=data,
+                headers={"Content-Type": "application/json"},
+                method="POST"
+            )
+            with urllib.request.urlopen(request, timeout=2) as response:
+                return json.loads(response.read().decode())
+        except Exception as e:
+            self.logger.warning(f"Failed to POST security event to {url}: {e}")
             return None
 
     def check_access(self, src_address, dst_address):
@@ -220,17 +249,105 @@ class SimpleSwitch(app_manager.RyuApp):   #Ryu application
         self.logger.info("Installed table-miss flow entry for switch %s", datapath.id)
         print(f"Installed table-miss flow entry for switch {datapath.id}")
 
-    def add_flow(self, datapath, priority, match, actions):
+    def add_flow(self, datapath, priority, match, actions, idle_timeout=0, hard_timeout=0):
         ofproto = datapath.ofproto
         parser = datapath.ofproto_parser
 
         inst = [parser.OFPInstructionActions(ofproto.OFPIT_APPLY_ACTIONS,
                                            actions)]
         mod = parser.OFPFlowMod(datapath=datapath, priority=priority,
-                              match=match, instructions=inst)
+                              match=match, instructions=inst,
+                              idle_timeout=idle_timeout,
+                              hard_timeout=hard_timeout)
         datapath.send_msg(mod)
         self.logger.debug(f"Added flow rule: priority={priority}, match={match}, actions={actions}")
         print(f"Added flow rule: priority={priority}, match={match}, actions={actions}")
+
+    def _extract_ipv4_src(self, pkt):
+        pkt_ipv4 = pkt.get_protocol(ipv4.ipv4)
+        return pkt_ipv4.src if pkt_ipv4 else None
+
+    def _is_source_blocked(self, datapath, src_mac):
+        block_key = (datapath.id, src_mac)
+        block_until = self.blocked_sources.get(block_key)
+        if not block_until:
+            return False
+
+        now = time.time()
+        if now >= block_until:
+            self.blocked_sources.pop(block_key, None)
+            return False
+        return True
+
+    def _install_source_drop(self, datapath, src_mac):
+        parser = datapath.ofproto_parser
+        match = parser.OFPMatch(eth_src=src_mac)
+        self.add_flow(
+            datapath,
+            priority=100,
+            match=match,
+            actions=[],
+            hard_timeout=self.ddos_block_seconds
+        )
+
+    def _report_attack(self, datapath, in_port, src_mac, src_ip, packet_count, block_until):
+        if not self.ddos_report_to_service:
+            return
+
+        now = time.time()
+        report_key = (datapath.id, src_mac)
+        last_report = self.last_attack_report.get(report_key, 0)
+        if now - last_report < self.ddos_report_cooldown:
+            return
+        self.last_attack_report[report_key] = now
+
+        payload = {
+            "source_mac": src_mac,
+            "source_ip": src_ip,
+            "datapath_id": datapath.id,
+            "in_port": in_port,
+            "reason": "packet_in_rate_limit_exceeded",
+            "packet_count": packet_count,
+            "window_seconds": self.ddos_window_seconds,
+            "block_seconds": self.ddos_block_seconds,
+            "block_until": int(block_until),
+            "nonce": int(now),
+        }
+        self._post_json(f"{self.BLOCKCHAIN_SERVER}/security/report_attack", payload)
+
+    def _check_ddos_and_mitigate(self, datapath, in_port, src_mac, src_ip):
+        if not self.ddos_enabled:
+            return False
+
+        if self._is_source_blocked(datapath, src_mac):
+            self._install_source_drop(datapath, src_mac)
+            return True
+
+        now = time.time()
+        window_key = (datapath.id, src_mac)
+        timestamps = self.packet_windows[window_key]
+        timestamps.append(now)
+
+        while timestamps and now - timestamps[0] > self.ddos_window_seconds:
+            timestamps.popleft()
+
+        packet_count = len(timestamps)
+        if packet_count <= self.ddos_packet_threshold:
+            return False
+
+        block_until = now + self.ddos_block_seconds
+        self.blocked_sources[window_key] = block_until
+        self._install_source_drop(datapath, src_mac)
+        self._report_attack(datapath, in_port, src_mac, src_ip, packet_count, block_until)
+
+        message = (
+            f"DDoS mitigation: blocked {src_mac} on switch {datapath.id} "
+            f"for {self.ddos_block_seconds}s after {packet_count} PacketIn events "
+            f"in {self.ddos_window_seconds}s"
+        )
+        self.logger.warning(message)
+        print(message)
+        return True
 
     @set_ev_cls(ofp_event.EventOFPPacketIn, MAIN_DISPATCHER)
     def _packet_in_handler(self, ev):
@@ -243,6 +360,12 @@ class SimpleSwitch(app_manager.RyuApp):   #Ryu application
         pkt = packet.Packet(msg.data)
         eth = pkt.get_protocols(ethernet.ethernet)[0]
         pkt_arp = pkt.get_protocol(arp.arp)
+        src = eth.src
+        dst = eth.dst
+        src_ip = self._extract_ipv4_src(pkt)
+
+        if self._check_ddos_and_mitigate(datapath, in_port, src, src_ip):
+            return
 
         # Always flood ARP packets before any access control logic
         if pkt_arp:
@@ -251,9 +374,6 @@ class SimpleSwitch(app_manager.RyuApp):   #Ryu application
                                       in_port=in_port, actions=actions, data=msg.data)
             datapath.send_msg(out)
             return
-
-        dst = eth.dst
-        src = eth.src
 
         # Skip logging for IPv6 multicast packets
         if dst.startswith('33:33'):
