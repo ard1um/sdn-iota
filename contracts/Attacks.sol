@@ -27,8 +27,9 @@ contract SecurityMonitor {
         _;
     }
 
-    modifier onlyAuthorizedDevice(address _device) {
-        require(allowedDevices[_device], "Unauthorized device");
+    // Checks that the *caller* (msg.sender) is an authorized reporter, not the subject device.
+    modifier onlyAuthorizedCaller() {
+        require(allowedDevices[msg.sender], "Unauthorized caller");
         _;
     }
 
@@ -47,7 +48,7 @@ contract SecurityMonitor {
         allowedDevices[_device] = false;
     }
 
-    function performAction(address _device, uint256 _nonce) external onlyAuthorizedDevice(_device) {
+    function performAction(address _device, uint256 _nonce) external onlyAuthorizedCaller() {
         require(checkReplay(_device, _nonce), "Replay attack detected");
         require(checkDoSProtection(_device), "DoS protection: Too many requests");
 

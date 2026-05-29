@@ -101,6 +101,14 @@ class Blockchain:
         self.network = self.config['network']
         self.owner = self.web3.to_checksum_address(self.network['sdn_authority'])
 
+        if self.owner_private_key:
+            derived = self.web3.eth.account.from_key(self.owner_private_key).address
+            if derived.lower() != self.owner.lower():
+                self.logger.warning(
+                    f"IOTA_EVM_OWNER_PRIVATE_KEY derives {derived} but "
+                    f"config.network.sdn_authority is {self.owner} — transactions will be sent from {derived}"
+                )
+
     def is_connected(self):
         return self.web3.is_connected()
 
@@ -109,7 +117,7 @@ class Blockchain:
             if address is None:
                 address = self.network['sdn_authority']
             address = self.web3.to_checksum_address(address)
-            result = self.authority_contract.functions.isCertificateValid(address).call({'from': self.owner})
+            result = self.authority_contract.functions.isCertificateValid(address).call()
             self.logger.info(f"Certificate validity check for {address}: {result}")
             return result
         except Exception as e:
@@ -120,9 +128,8 @@ class Blockchain:
         try:
             source = self.web3.to_checksum_address(source)
             target = self.web3.to_checksum_address(target)
-            #result = self.access_control.functions.checkAccess(source, target).call({'from': self.owner}) #"Pretend I'm the manager" → Prove it! Show credentials ❌
-            result = self.access_control.functions.accessControl(source, target).call()
-            self.logger.info(f"Access check from {source} to {target} (from {self.owner}): {result}")
+            result = self.access_control.functions.checkAccess(source, target).call()
+            self.logger.info(f"Access check from {source} to {target}: {result}")
             return result
         except Exception as e:
             self.logger.error(f"Error checking access from {source} to {target}: {str(e)}")

@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SDN-IOTA Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:       #0f1117;
+      --surface:  #1a1d27;
+      --surface2: #22263a;
+      --border:   #2e3250;
+      --blue:     #4f8ef7;
+      --orange:   #f97316;
+      --green:    #22c55e;
+      --red:      #ef4444;
+      --yellow:   #eab308;
+      --purple:   #a855f7;
+      --text:     #e2e8f0;
+      --muted:    #7c85a2;
+      --radius:   10px;
+    }
+
+    body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+
+    /* Header */
+    header {
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 0 2rem; height: 60px;
+      display: flex; align-items: center; justify-content: space-between;
+      position: sticky; top: 0; z-index: 100;
+    }
+    .logo { display: flex; align-items: center; gap: 10px; font-size: 1.1rem; font-weight: 700; }
+    .logo-icon { width: 28px; height: 28px; background: linear-gradient(135deg, var(--blue), var(--orange)); border-radius: 7px; }
+    .header-right { display: flex; align-items: center; gap: 1rem; }
+    .refresh-hint { font-size: .73rem; color: var(--muted); }
+
+    /* Badges */
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px; border-radius: 20px; font-size: .73rem; font-weight: 600;
+    }
+    .badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .badge-green  { background: #14532d33; color: var(--green);  }
+    .badge-red    { background: #7f1d1d33; color: var(--red);    }
+    .badge-yellow { background: #71350033; color: var(--yellow); }
+    .badge-blue   { background: #1e3a5f33; color: var(--blue);   }
+    .badge-purple { background: #4a044e33; color: var(--purple); }
+    .badge-orange { background: #43140033; color: var(--orange); }
+    .badge-muted  { background: var(--surface2); color: var(--muted); }
+
+    /* Layout */
+    main { max-width: 1280px; margin: 0 auto; padding: 2rem 1.5rem; display: flex; flex-direction: column; gap: 1.75rem; }
+
+    /* Cards */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.4rem 1.6rem; }
+    .card-title { font-size: .68rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-bottom: 1.1rem; }
+    .card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.1rem; flex-wrap: wrap; gap: .5rem; }
+    .card-header .card-title { margin-bottom: 0; }
+
+    /* ── Service control cards ── */
+    .services-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }
+
+    .svc-card {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 1.1rem 1.2rem;
+      display: flex; flex-direction: column; gap: .75rem;
+    }
+    .svc-card.running { border-color: #22c55e44; }
+    .svc-card.crashed { border-color: #ef444444; }
+
+    .svc-top { display: flex; align-items: center; justify-content: space-between; }
+    .svc-name { font-weight: 700; font-size: .95rem; }
+    .svc-pid { font-size: .72rem; color: var(--muted); font-family: monospace; }
+
+    .svc-actions { display: flex; gap: .5rem; }
+
+    .btn { border: none; border-radius: 7px; padding: .42rem 1rem; font-size: .82rem; font-weight: 600; cursor: pointer; transition: opacity .15s; white-space: nowrap; }
+    .btn:hover { opacity: .82; }
+    .btn:disabled { opacity: .4; cursor: not-allowed; }
+    .btn-green  { background: #15803d; color: #fff; }
+    .btn-red    { background: #b91c1c; color: #fff; }
+    .btn-muted  { background: var(--border); color: var(--muted); }
+
+    /* Terminal log box */
+    .log-box {
+      background: #0a0c14; border: 1px solid var(--border); border-radius: 7px;
+      padding: .6rem .8rem; font-family: 'Consolas', monospace;
+      font-size: .73rem; color: #a0aec0; line-height: 1.55;
+      max-height: 140px; overflow-y: auto;
+      white-space: pre-wrap; word-break: break-all;
+    }
+    .log-box .log-err  { color: #fc8181; }
+    .log-box .log-warn { color: #f6e05e; }
+    .log-box .log-ok   { color: #68d391; }
+    .log-empty { color: var(--muted); font-style: italic; }
+
+    .sudo-note { font-size: .73rem; color: var(--yellow); margin-top: .2rem; }
+
+    /* Status grid */
+    .status-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 1rem; }
+    .stat-card { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.2rem; display: flex; flex-direction: column; gap: .4rem; }
+    .stat-label { font-size: .68rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+    .stat-value { font-size: 1rem; font-weight: 700; }
+
+    /* Switch tabs */
+    .switch-tabs { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: 1.1rem; }
+    .tab-btn { background: var(--surface2); border: 1px solid var(--border); color: var(--muted); border-radius: 7px; padding: .38rem .9rem; font-size: .82rem; font-weight: 600; cursor: pointer; transition: all .15s; }
+    .tab-btn:hover { border-color: var(--blue); color: var(--blue); }
+    .tab-btn.active { background: #1e3a5f55; border-color: var(--blue); color: var(--blue); }
+
+    /* Monitor two-column */
+    .monitor-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; align-items: start; }
+    @media (max-width: 860px) { .monitor-layout { grid-template-columns: 1fr; } }
+    .chart-wrap { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; }
+    .chart-sub { font-size: .68rem; color: var(--muted); margin-bottom: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+    th { text-align: left; padding: .55rem .75rem; font-size: .67rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border); }
+    td { padding: .65rem .75rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: var(--surface2); }
+    .num { font-family: 'Consolas', monospace; font-size: .8rem; }
+    .mono { font-family: 'Consolas', monospace; font-size: .78rem; color: var(--blue); }
+    .danger { color: var(--red); font-weight: 700; }
+    .dim { color: var(--muted); }
+
+    /* Form */
+    .checker-row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: flex-end; }
+    .field { display: flex; flex-direction: column; gap: .35rem; flex: 1; min-width: 200px; }
+    label { font-size: .78rem; color: var(--muted); font-weight: 600; }
+    input[type="text"] { background: var(--surface2); border: 1px solid var(--border); border-radius: 7px; color: var(--text); padding: .55rem .8rem; font-size: .87rem; font-family: 'Consolas', monospace; outline: none; transition: border-color .15s; width: 100%; }
+    input[type="text"]:focus { border-color: var(--blue); }
+    button.check-btn { background: var(--blue); color: #fff; border: none; border-radius: 7px; padding: .6rem 1.3rem; font-size: .87rem; font-weight: 600; cursor: pointer; transition: opacity .15s; white-space: nowrap; }
+    button.check-btn:hover { opacity: .85; }
+    button.check-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+    .result-box { margin-top: 1rem; background: var(--surface2); border: 1px solid var(--border); border-radius: 7px; padding: .9rem 1.1rem; font-size: .87rem; display: none; }
+    .result-box.visible { display: block; }
+
+    /* Misc */
+    .empty-state { text-align: center; padding: 2rem; color: var(--muted); font-size: .88rem; }
+    .unavailable { text-align: center; padding: 1.5rem; color: var(--muted); font-size: .85rem; }
+    .unavailable span { color: var(--yellow); display: block; margin-bottom: .3rem; font-weight: 600; }
+
+    @keyframes pulse { 0%,100%{opacity:1}50%{opacity:.35} }
+    .loading { animation: pulse 1.4s ease-in-out infinite; color: var(--muted); }
+
+    @media (max-width: 600px) { header { padding: 0 1rem; } main { padding: 1rem; } }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon"></div>
+    SDN-IOTA Dashboard
+  </div>
+  <div class="header-right">
+    <span class="refresh-hint">Services : 2 s · Trafic : 3 s · Événements : 5 s</span>
+    <span id="conn-badge" class="badge badge-muted">Connexion…</span>
+  </div>
+</header>
+
+<main>
+
+  <!-- ── 1. Contrôle des services ────────────────────────── -->
+  <div class="card">
+    <div class="card-title">Contrôle des services</div>
+    <div class="services-grid" id="services-grid">
+      <!-- Populated by JS -->
+    </div>
+    <p class="sudo-note" style="margin-top:.8rem">
+      ⚠ Mininet nécessite sudo. Exécutez Flask avec <code>sudo python iota_evm_service.py</code>
+      ou configurez le sudo sans mot de passe pour la commande <code>mn</code>.
+    </p>
+  </div>
+
+  <!-- ── 2. État du réseau ───────────────────────────────── -->
+  <div class="card">
+    <div class="card-title">État du réseau</div>
+    <div class="status-grid">
+      <div class="stat-card"><div class="stat-label">Blockchain</div><div class="stat-value loading" id="s-blockchain">…</div></div>
+      <div class="stat-card"><div class="stat-label">Certificat ISP</div><div class="stat-value loading" id="s-cert">…</div></div>
+      <div class="stat-card"><div class="stat-label">Contrôleur → Switch 1</div><div class="stat-value loading" id="s-ctrl-sw1">…</div></div>
+      <div class="stat-card"><div class="stat-label">Switch 1 → Switch 2</div><div class="stat-value loading" id="s-sw1-sw2">…</div></div>
+    </div>
+  </div>
+
+  <!-- ── 3. Monitoring réseau ────────────────────────────── -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">Monitoring réseau (Mininet)</div>
+      <span id="ryu-badge" class="badge badge-muted">Ryu…</span>
+    </div>
+    <div id="switch-tabs" class="switch-tabs"></div>
+    <div id="monitor-body">
+      <div class="unavailable"><span>Contrôleur Ryu non détecté</span>Utilisez les boutons ci-dessus pour le démarrer.</div>
+    </div>
+  </div>
+
+  <!-- ── 4. Flux OpenFlow actifs ─────────────────────────── -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">Flux OpenFlow actifs</div>
+      <span id="flow-count" class="badge badge-blue" style="display:none"></span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Priorité</th><th>Match</th><th>Actions</th><th>Paquets</th><th>Octets</th><th>Durée</th></tr>
+        </thead>
+        <tbody id="flow-body">
+          <tr><td colspan="6" class="empty-state loading">En attente du contrôleur…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ── 5. Vérification d'accès ─────────────────────────── -->
+  <div class="card">
+    <div class="card-title">Vérification d'accès</div>
+    <div class="checker-row">
+      <div class="field">
+        <label for="src-addr">Adresse source (0x…)</label>
+        <input type="text" id="src-addr" placeholder="0xc2D1aa6171c4C49fd8DE03f6dBcCF0ceAB7663AD" />
+      </div>
+      <div class="field">
+        <label for="dst-addr">Adresse cible (0x…)</label>
+        <input type="text" id="dst-addr" placeholder="0xfC5bB55048a6868E931fC657F6D3f9046BBd65f6" />
+      </div>
+      <button class="check-btn" id="check-btn" onclick="checkAccess()">Vérifier</button>
+    </div>
+    <div class="result-box" id="access-result"></div>
+  </div>
+
+  <!-- ── 6. Événements de sécurité ───────────────────────── -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">Événements de sécurité</div>
+      <span class="badge badge-muted" id="event-count">–</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Horodatage</th><th>MAC source</th><th>IP source</th><th>Datapath</th><th>Port</th><th>Raison</th><th>Paquets</th><th>Blockchain</th></tr>
+        </thead>
+        <tbody id="events-body">
+          <tr><td colspan="8" class="empty-state loading">Chargement…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+
+<script>
+// ── Config injected by Flask ──────────────────────────────────────────────
+const API_KEY = "{{ api_key }}";
+
+// ── Globals ───────────────────────────────────────────────────────────────
+const CHART_POINTS = 40;
+const LOCAL_PORT   = 4294967294;
+let selectedDpid   = null;
+let prevPortStats  = {};
+let chartData      = { labels: [], rx: [], tx: [] };
+let trafficChart   = null;
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+
+const fmtBytes = b => {
+  if (b == null) return '—';
+  if (b >= 1e9) return (b/1e9).toFixed(2)+' GB';
+  if (b >= 1e6) return (b/1e6).toFixed(2)+' MB';
+  if (b >= 1e3) return (b/1e3).toFixed(1)+' KB';
+  return b+' B';
+};
+const fmtRate = bps => {
+  if (bps >= 1e6) return (bps/1e6).toFixed(2)+' MB/s';
+  if (bps >= 1e3) return (bps/1e3).toFixed(1)+' KB/s';
+  return Math.round(bps)+' B/s';
+};
+const fmtDuration = s => s < 60 ? s+'s' : s < 3600 ? `${Math.floor(s/60)}m${s%60}s` : `${Math.floor(s/3600)}h${Math.floor((s%3600)/60)}m`;
+const fmtTs = ts => ts ? new Date(ts*1000).toLocaleString('fr-FR',{hour12:false}) : '—';
+
+function badgeHtml(ok, t, f) {
+  if (ok == null) return '<span class="badge badge-muted">—</span>';
+  return ok ? `<span class="badge badge-green">${t}</span>` : `<span class="badge badge-red">${f}</span>`;
+}
+function setStatValue(id, html) {
+  const el = document.getElementById(id);
+  el.classList.remove('loading');
+  el.innerHTML = html;
+}
+
+function colorLog(line) {
+  if (/error|exception|traceback|errno/i.test(line)) return `<span class="log-err">${line}</span>`;
+  if (/warn|warning/i.test(line))                    return `<span class="log-warn">${line}</span>`;
+  if (/started|connected|success|running/i.test(line))return `<span class="log-ok">${line}</span>`;
+  return line;
+}
+
+// ── 1. Service control ────────────────────────────────────────────────────
+
+const SVC_META = {
+  ryu:     { emoji: '🔵', desc: 'OpenFlow controller + stats API' },
+  mininet: { emoji: '🟡', desc: 'Réseau SDN émulé (2 switches, 4 hôtes)' },
+};
+
+let _svcState = {};
+
+async function fetchServices() {
+  try {
+    const r    = await fetch('/services/status');
+    const data = await r.json();
+
+    const grid = document.getElementById('services-grid');
+
+    // Build cards on first load or if services change
+    if (Object.keys(_svcState).length === 0) {
+      grid.innerHTML = Object.entries(data).map(([name, svc]) => `
+        <div class="svc-card" id="svc-card-${name}">
+          <div class="svc-top">
+            <div>
+              <div class="svc-name">${SVC_META[name]?.emoji || ''} ${svc.label}</div>
+              <div class="svc-pid" id="svc-pid-${name}"></div>
+            </div>
+            <div class="svc-actions">
+              <button class="btn btn-green" id="btn-start-${name}" onclick="startService('${name}')">▶ Démarrer</button>
+              <button class="btn btn-red"   id="btn-stop-${name}"  onclick="stopService('${name}')"  disabled>■ Arrêter</button>
+            </div>
+          </div>
+          <div style="font-size:.73rem;color:var(--muted)">${SVC_META[name]?.desc || ''}</div>
+          <div class="log-box" id="svc-log-${name}"><span class="log-empty">En attente…</span></div>
+        </div>`).join('');
+    }
+
+    // Update state for each service
+    for (const [name, svc] of Object.entries(data)) {
+      _svcState[name] = svc.state;
+      const card      = document.getElementById(`svc-card-${name}`);
+      const pidEl     = document.getElementById(`svc-pid-${name}`);
+      const startBtn  = document.getElementById(`btn-start-${name}`);
+      const stopBtn   = document.getElementById(`btn-stop-${name}`);
+
+      if (!card) continue;
+      card.className = `svc-card ${svc.state}`;
+
+      const badge = svc.state === 'running'
+        ? `<span class="badge badge-green">En cours</span>`
+        : svc.state === 'crashed'
+        ? `<span class="badge badge-red">Planté</span>`
+        : `<span class="badge badge-muted">Arrêté</span>`;
+
+      pidEl.innerHTML  = badge + (svc.pid ? ` &nbsp;PID ${svc.pid}` : '');
+      startBtn.disabled = svc.state === 'running';
+      stopBtn.disabled  = svc.state !== 'running';
+
+      // Fetch logs
+      fetchServiceLogs(name);
+    }
+  } catch(e) { console.error('fetchServices:', e); }
+}
+
+async function fetchServiceLogs(name) {
+  try {
+    const r    = await fetch(`/services/logs/${name}?n=30`);
+    const data = await r.json();
+    const box  = document.getElementById(`svc-log-${name}`);
+    if (!box) return;
+    if (!data.logs || !data.logs.length) {
+      box.innerHTML = '<span class="log-empty">Aucune sortie pour l\'instant…</span>';
+      return;
+    }
+    box.innerHTML = data.logs.map(colorLog).join('\n');
+    box.scrollTop = box.scrollHeight;
+  } catch(e) {}
+}
+
+async function startService(name) {
+  document.getElementById(`btn-start-${name}`).disabled = true;
+  try {
+    const r    = await fetch(`/services/start/${name}`, { method: 'POST' });
+    const data = await r.json();
+    if (!data.ok) alert(`Erreur : ${data.message}`);
+  } catch(e) { alert('Impossible de joindre le serveur.'); }
+}
+
+async function stopService(name) {
+  document.getElementById(`btn-stop-${name}`).disabled = true;
+  try {
+    await fetch(`/services/stop/${name}`, { method: 'POST' });
+  } catch(e) {}
+}
+
+// ── 2. Network status ──────────────────────────────────────────────────────
+
+async function fetchStatus() {
+  try {
+    const [health, all] = await Promise.all([
+      fetch('/health').then(r=>r.json()).catch(()=>null),
+      fetch('/check_all').then(r=>r.json()).catch(()=>null),
+    ]);
+    const badge = document.getElementById('conn-badge');
+    if (health?.web3_connected) {
+      badge.className = 'badge badge-green'; badge.textContent = 'Blockchain connectée';
+      setStatValue('s-blockchain', badgeHtml(true, 'En ligne', ''));
+    } else {
+      badge.className = 'badge badge-red'; badge.textContent = 'Déconnecté';
+      setStatValue('s-blockchain', badgeHtml(false, '', 'Hors ligne'));
+    }
+    if (all && !all.error) {
+      setStatValue('s-cert',     badgeHtml(all.certificate_valid,    'Valide',   'Invalide'));
+      setStatValue('s-ctrl-sw1', badgeHtml(all.controller_to_switch1,'Autorisé', 'Refusé'));
+      setStatValue('s-sw1-sw2',  badgeHtml(all.switch1_to_switch2,   'Autorisé', 'Refusé'));
+    } else {
+      ['s-cert','s-ctrl-sw1','s-sw1-sw2'].forEach(id =>
+        setStatValue(id, '<span class="badge badge-muted">Indisponible</span>')
+      );
+    }
+  } catch(e) {}
+}
+
+// ── 3. Network monitoring ──────────────────────────────────────────────────
+
+function initChart() {
+  const ctx = document.getElementById('traffic-chart');
+  if (!ctx || trafficChart) return;
+  trafficChart = new Chart(ctx, {
+    type: 'line',
+    data: { labels: [], datasets: [
+      { label:'RX (octets/s)', data:[], borderColor:'#4f8ef7', backgroundColor:'#4f8ef715', fill:true, tension:.4, pointRadius:0, borderWidth:2 },
+      { label:'TX (octets/s)', data:[], borderColor:'#f97316', backgroundColor:'#f9731615', fill:true, tension:.4, pointRadius:0, borderWidth:2 },
+    ]},
+    options: {
+      responsive:true, animation:false,
+      interaction:{ mode:'index', intersect:false },
+      scales: {
+        x:{ display:false },
+        y:{ beginAtZero:true, grid:{ color:'#2e3250' }, ticks:{ color:'#7c85a2', font:{size:11}, callback: v=>fmtRate(v) } },
+      },
+      plugins: {
+        legend:{ labels:{ color:'#e2e8f0', font:{size:11}, boxWidth:12 } },
+        tooltip:{ callbacks:{ label: c=>` ${c.dataset.label}: ${fmtRate(c.parsed.y)}` } },
+      },
+    },
+  });
+}
+
+function updateChart(dpid, ports) {
+  const now = Date.now();
+  if (!prevPortStats[dpid]) prevPortStats[dpid] = {};
+  const prev = prevPortStats[dpid];
+  let rx = 0, tx = 0, hasHistory = false;
+  ports.forEach(p => {
+    const k = p.port_no;
+    if (prev[k]) {
+      const dt = Math.max((now - prev[k].ts)/1000, .1);
+      rx += Math.max(0, (p.rx_bytes - prev[k].rx_bytes)/dt);
+      tx += Math.max(0, (p.tx_bytes - prev[k].tx_bytes)/dt);
+      hasHistory = true;
+    }
+    prev[k] = { rx_bytes:p.rx_bytes, tx_bytes:p.tx_bytes, ts:now };
+  });
+  if (!hasHistory) return;
+  const label = new Date().toLocaleTimeString('fr-FR');
+  chartData.labels.push(label); chartData.rx.push(rx); chartData.tx.push(tx);
+  if (chartData.labels.length > CHART_POINTS) { chartData.labels.shift(); chartData.rx.shift(); chartData.tx.shift(); }
+  if (trafficChart) {
+    trafficChart.data.labels           = [...chartData.labels];
+    trafficChart.data.datasets[0].data = [...chartData.rx];
+    trafficChart.data.datasets[1].data = [...chartData.tx];
+    trafficChart.update('none');
+  }
+}
+
+function renderPortTable(ports) {
+  const tbody = document.getElementById('port-body');
+  if (!tbody) return;
+  if (!ports.length) { tbody.innerHTML = '<tr><td colspan="7" class="empty-state">Aucun port</td></tr>'; return; }
+  tbody.innerHTML = ports.map(p => `<tr>
+    <td><span class="badge badge-blue">eth${p.port_no}</span></td>
+    <td class="num">${p.rx_packets.toLocaleString('fr-FR')}</td>
+    <td class="num">${p.tx_packets.toLocaleString('fr-FR')}</td>
+    <td class="num">${fmtBytes(p.rx_bytes)}</td>
+    <td class="num">${fmtBytes(p.tx_bytes)}</td>
+    <td class="num ${p.rx_dropped>0?'danger':''}">${p.rx_dropped}</td>
+    <td class="num ${p.tx_dropped>0?'danger':''}">${p.tx_dropped}</td>
+  </tr>`).join('');
+}
+
+function buildMonitorHTML() {
+  return `<div class="monitor-layout">
+    <div>
+      <div class="chart-sub">Statistiques par port</div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Port</th><th>RX Paquets</th><th>TX Paquets</th><th>RX Octets</th><th>TX Octets</th><th>RX Drop</th><th>TX Drop</th></tr></thead>
+        <tbody id="port-body"><tr><td colspan="7" class="empty-state loading">Chargement…</td></tr></tbody>
+      </table></div>
+    </div>
+    <div class="chart-wrap">
+      <div class="chart-sub">Débit en temps réel (octets/s)</div>
+      <canvas id="traffic-chart" height="180"></canvas>
+    </div>
+  </div>`;
+}
+
+async function fetchMonitor() {
+  try {
+    const swResp = await fetch('/ryu/switches');
+    const swData = await swResp.json();
+    const ryuBadge = document.getElementById('ryu-badge');
+
+    if (swData.error || !Array.isArray(swData) || !swData.length) {
+      ryuBadge.className = 'badge badge-muted'; ryuBadge.textContent = 'Ryu hors ligne';
+      if (!document.getElementById('traffic-chart')) {
+        document.getElementById('monitor-body').innerHTML =
+          '<div class="unavailable"><span>Contrôleur Ryu non détecté</span>Utilisez les boutons ci-dessus pour le démarrer.</div>';
+      }
+      document.getElementById('flow-body').innerHTML =
+        '<tr><td colspan="6" class="empty-state">Contrôleur Ryu hors ligne</td></tr>';
+      return;
+    }
+
+    ryuBadge.className = 'badge badge-green';
+    ryuBadge.textContent = `${swData.length} switch${swData.length>1?'es':''}`;
+
+    // Switch tabs
+    const tabsEl = document.getElementById('switch-tabs');
+    if (tabsEl.children.length !== swData.length) {
+      tabsEl.innerHTML = swData.map(dpid =>
+        `<button class="tab-btn ${dpid===selectedDpid?'active':''}" onclick="selectSwitch(${dpid})">Switch ${dpid}</button>`
+      ).join('');
+    }
+
+    if (selectedDpid === null || !swData.includes(selectedDpid)) {
+      selectedDpid = swData[0];
+      chartData = { labels:[], rx:[], tx:[] };
+    }
+
+    if (!document.getElementById('traffic-chart')) {
+      document.getElementById('monitor-body').innerHTML = buildMonitorHTML();
+      initChart();
+    }
+
+    const portResp = await fetch(`/ryu/port/${selectedDpid}`);
+    const portData = await portResp.json();
+    const ports = (portData[selectedDpid] || portData[String(selectedDpid)] || [])
+      .filter(p => p.port_no !== LOCAL_PORT);
+    updateChart(selectedDpid, ports);
+    renderPortTable(ports);
+    await fetchFlows(selectedDpid);
+  } catch(e) { console.error('fetchMonitor:', e); }
+}
+
+function selectSwitch(dpid) {
+  selectedDpid = dpid;
+  chartData = { labels:[], rx:[], tx:[] };
+  prevPortStats[dpid] = {};
+  if (trafficChart) { trafficChart.data.labels=[]; trafficChart.data.datasets.forEach(d=>d.data=[]); trafficChart.update(); }
+  document.querySelectorAll('.tab-btn').forEach(b =>
+    b.classList.toggle('active', +b.textContent.replace('Switch ','') === dpid)
+  );
+  fetchMonitor();
+}
+
+// ── 4. Flow table ──────────────────────────────────────────────────────────
+
+function fmtMatch(m) {
+  if (!m || !Object.keys(m).length) return '<span class="dim">*</span>';
+  return Object.entries(m).map(([k,v])=>`<span class="dim">${k}=</span><span class="mono">${v}</span>`).join(' ');
+}
+function fmtActions(a) {
+  if (!a?.length) return '<span class="badge badge-red">DROP</span>';
+  return a.map(x=>`<span class="badge badge-blue" style="font-size:.7rem">${x}</span>`).join(' ');
+}
+
+async function fetchFlows(dpid) {
+  try {
+    const r = await fetch(`/ryu/flow/${dpid}`);
+    const d = await r.json();
+    const flows = (d[dpid]||d[String(dpid)]||[]).sort((a,b)=>(b.packet_count??0)-(a.packet_count??0));
+    const badge = document.getElementById('flow-count');
+    badge.style.display=''; badge.textContent=`${flows.length} flux`;
+    const tbody = document.getElementById('flow-body');
+    if (!flows.length) { tbody.innerHTML='<tr><td colspan="6" class="empty-state">Aucun flux installé</td></tr>'; return; }
+    tbody.innerHTML = flows.map(f=>`<tr>
+      <td><span class="badge badge-purple">${f.priority}</span></td>
+      <td style="max-width:280px;word-break:break-all">${fmtMatch(f.match)}</td>
+      <td>${fmtActions(f.actions)}</td>
+      <td class="num">${(f.packet_count??0).toLocaleString('fr-FR')}</td>
+      <td class="num">${fmtBytes(f.byte_count)}</td>
+      <td class="num dim">${fmtDuration(f.duration_sec??0)}</td>
+    </tr>`).join('');
+  } catch(e) {}
+}
+
+// ── 5. Access checker ──────────────────────────────────────────────────────
+
+async function checkAccess() {
+  const src = document.getElementById('src-addr').value.trim();
+  const dst = document.getElementById('dst-addr').value.trim();
+  const btn = document.getElementById('check-btn');
+  const box = document.getElementById('access-result');
+  if (!src||!dst) { box.className='result-box visible'; box.innerHTML='<span style="color:var(--yellow)">Veuillez renseigner les deux adresses.</span>'; return; }
+  btn.disabled=true; btn.textContent='…';
+  box.className='result-box visible'; box.innerHTML='<span class="loading">Interrogation de la blockchain…</span>';
+  try {
+    const r    = await fetch(`/check_access/${encodeURIComponent(src)}/${encodeURIComponent(dst)}`);
+    const data = await r.json();
+    if (data.error) { box.innerHTML=`<span style="color:var(--red)">Erreur : ${data.error}</span>`; }
+    else {
+      box.innerHTML = `${badgeHtml(data.access_granted,'Accès autorisé','Accès refusé')}
+        <span style="margin-left:.8rem;color:var(--muted);font-size:.8rem">
+          <span class="mono">${data.source}</span> → <span class="mono">${data.target}</span>
+        </span>`;
+    }
+  } catch(e) { box.innerHTML='<span style="color:var(--red)">Impossible de joindre le service.</span>'; }
+  finally { btn.disabled=false; btn.textContent='Vérifier'; }
+}
+
+// ── 6. Security events ────────────────────────────────────────────────────
+
+async function fetchEvents() {
+  try {
+    const r    = await fetch('/security/events?limit=50');
+    const data = await r.json();
+    const countEl = document.getElementById('event-count');
+    countEl.textContent = `${data.count} événement${data.count!==1?'s':''}`;
+    countEl.className = data.count>0 ? 'badge badge-red' : 'badge badge-muted';
+    const tbody = document.getElementById('events-body');
+    if (!data.events?.length) { tbody.innerHTML='<tr><td colspan="8" class="empty-state">Aucun événement enregistré.</td></tr>'; return; }
+    tbody.innerHTML = data.events.map(ev => {
+      const bc = ev.bc_tx_hash
+        ? `<span class="badge badge-green" title="${ev.bc_tx_hash}">On-chain</span>`
+        : (ev.bc_recorded ? '<span class="badge badge-green">On-chain</span>' : '<span class="badge badge-muted">Local</span>');
+      return `<tr>
+        <td>${fmtTs(ev.timestamp)}</td>
+        <td><span class="mono">${ev.source_mac||'—'}</span></td>
+        <td><span class="mono">${ev.source_ip||'—'}</span></td>
+        <td>${ev.datapath_id??'—'}</td><td>${ev.in_port??'—'}</td>
+        <td><span class="badge badge-yellow">${ev.reason||'—'}</span></td>
+        <td class="num">${ev.packet_count??'—'}</td><td>${bc}</td>
+      </tr>`;
+    }).join('');
+  } catch(e) {}
+}
+
+// ── Bootstrap ─────────────────────────────────────────────────────────────
+
+document.addEventListener('DOMContentLoaded', () => {
+  ['src-addr','dst-addr'].forEach(id =>
+    document.getElementById(id).addEventListener('keydown', e => { if(e.key==='Enter') checkAccess(); })
+  );
+
+  fetchServices();
+  fetchStatus();
+  fetchMonitor();
+  fetchEvents();
+
+  setInterval(fetchServices,  2_000);
+  setInterval(fetchStatus,   10_000);
+  setInterval(fetchMonitor,   3_000);
+  setInterval(fetchEvents,    5_000);
+});
+</script>
+</body>
+</html>

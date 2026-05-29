@@ -91,7 +91,7 @@ contract AccessControl {
         emit ControllerAccessRevoked(_fromController, _toController);
     }
 
-    function checkAccess(address _controllerAddress, address _switchAddress) external view onlyOwner returns (bool) {
+    function checkAccess(address _controllerAddress, address _switchAddress) external view returns (bool) {
         return accessControl[_controllerAddress][_switchAddress];
     }
 }

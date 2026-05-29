@@ -1,8 +1,12 @@
 __pycache__/
 *.pyc
 venv/
+venv310/
 ryu-env/
 ryu-env-py39/
 logs/
 .env
 config.local.yml
+security_events.db
+controller.log
+mininet/
